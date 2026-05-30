@@ -26,6 +26,7 @@ import { createProviderEventLogger, isProviderEventsEnabled } from '../../../sha
 import { sanitizeTerminalText } from '../../../shared/utils/text.js';
 import { createUsageEventLogger, isUsageEventsEnabled } from '../../../shared/utils/usageEventLogger.js';
 import { initializeOtelFoundation, type OtelFoundationHandle } from '../../../infra/observability/otelFoundation.js';
+import { resolveEffectiveObservability } from '../../../infra/observability/observabilityConfig.js';
 import { initAnalyticsWriter } from '../../analytics/index.js';
 import { AnalyticsEmitter } from './analyticsEmitter.js';
 import { createOutputFns, createPrefixedStreamHandler } from './outputFns.js';
@@ -227,7 +228,11 @@ export async function createWorkflowExecutionBootstrap(
     mode: traceReportMode,
     logger: log,
   });
-  const observabilityOptions = globalConfig.observability.enabled
+  // Enabled-but-no-exporter is inert: the SDK exists only to feed the shadow
+  // session log and monitor.json, so don't start it (and don't capture span
+  // prompt attributes) when neither exporter is configured.
+  const effectiveObservability = resolveEffectiveObservability(globalConfig.observability);
+  const observabilityOptions = effectiveObservability.enabled
     && (globalConfig.observability.sessionLogExporter || globalConfig.observability.monitor)
     ? {
         ...(globalConfig.observability.sessionLogExporter
@@ -246,7 +251,7 @@ export async function createWorkflowExecutionBootstrap(
       }
     : undefined;
   const observabilityHandle = await initializeOtelFoundation(
-    globalConfig.observability,
+    effectiveObservability,
     observabilityOptions,
   );
 
@@ -276,7 +281,7 @@ export async function createWorkflowExecutionBootstrap(
     effectiveWorkflowConfig,
     providerEventLogger,
     usageEventLogger,
-    observability: globalConfig.observability,
+    observability: effectiveObservability,
     observabilityHandle,
     analyticsEmitter,
     structuredCaller,
